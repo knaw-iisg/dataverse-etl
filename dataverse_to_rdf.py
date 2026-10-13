@@ -201,9 +201,24 @@ def build_session(api_key=None):
     return session
 
 
-def http_get_json(session, url, params=None, retries=3, backoff=5):
+def http_get_json(session, url, params=None, retries=5, backoff=5, max_backoff=60):
+    """retries=5 with exponential backoff (5s, 10s, 20s, 40s -- capped at
+    max_backoff) rather than the original flat 3x/5s: a transient upstream
+    500 (dataverse.nl's own API, not us) that outlasts ~10s used to crash
+    the whole nightly run and leave the previous day's output in place
+    until the next night. Also retries on a connection-level exception
+    (timeout, DNS, refused), which previously wasn't caught at all --
+    only an HTTP response reaching the status-code check below was."""
     for attempt in range(retries):
-        r = session.get(url, params=params, timeout=60)
+        try:
+            r = session.get(url, params=params, timeout=60)
+        except requests.exceptions.RequestException as e:
+            if attempt < retries - 1:
+                wait = min(backoff * (2 ** attempt), max_backoff)
+                print(f"  [retry {attempt + 1}] {url} -> {e!r}, retrying in {wait}s", file=sys.stderr)
+                time.sleep(wait)
+                continue
+            raise
         content_type = r.headers.get("content-type", "")
         if r.status_code == 200 and "json" in content_type:
             return r.json()
@@ -215,8 +230,9 @@ def http_get_json(session, url, params=None, retries=3, backoff=5):
                 "this harvester's IP/user agent is allowlisted."
             )
         if attempt < retries - 1:
-            print(f"  [retry {attempt + 1}] {url} -> {r.status_code}, retrying in {backoff}s", file=sys.stderr)
-            time.sleep(backoff)
+            wait = min(backoff * (2 ** attempt), max_backoff)
+            print(f"  [retry {attempt + 1}] {url} -> {r.status_code}, retrying in {wait}s", file=sys.stderr)
+            time.sleep(wait)
             continue
         r.raise_for_status()
         raise RuntimeError(f"Non-JSON response from {url} (status {r.status_code})")
