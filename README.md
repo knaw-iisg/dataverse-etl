@@ -2,8 +2,10 @@
 
 This project produces two related RDF graphs describing IISG/KNAW-HuC's
 Dataverse holdings, following NDE's
-[Requirements for Datasets](https://docs.nde.nl/requirements-datasets/)
-profile (`schema:Dataset` / `schema:DataCatalog`). Note: the *other* NDE
+[Requirements for Datasets](https://docs.nde.nl/requirements-datasets/).
+The current collection is published in both vocabularies that spec
+accepts: schema.org (`schema:Dataset` / `schema:DataCatalog`) and
+DCAT-AP-NL 3.0 (`dcat:Dataset` / `dcat:Catalog`). Note: the *other* NDE
 spec, [SCHEMA-AP-NDE](https://docs.nde.nl/schema-profile/), covers heritage
 *objects* (CreativeWork/Person/Place), not dataset records — it doesn't
 apply here.
@@ -22,7 +24,7 @@ at **https://kg.zijdeman.nl**) -- see
 | | **1. Current collection** | **2. Legacy crosswalk** |
 |---|---|---|
 | Script | `dataverse_to_rdf.py` | `build_legacy_crosswalk.py` |
-| Output | `data/derived/knaw-huc/knaw-huc-dataverse.ttl` (+ `.jsonld`) | `legacy-crosswalk.trig` |
+| Output | `data/derived/knaw-huc/knaw-huc-dataverse.ttl` (+ `.jsonld`) in schema.org, `knaw-huc-dataverse.dcat.ttl` (+ `.dcat.jsonld`) in DCAT-AP-NL | `legacy-crosswalk.trig` |
 | Source | live [KNAW-HuC collection](https://dataverse.nl/dataverse/KNAW-HuC) on dataverse.nl, via the REST API | a static `.trig` export of IISG's old, now-retired Dataverse instance |
 | Runs | weekly, on a schedule (fresh snapshot every time) | once, or again only if a new legacy export shows up |
 | Dataset IRIs | `https://iisg.amsterdam/id/dataset/{DOI-suffix}` | `https://iisg.amsterdam/id/dataset/{old-numeric-id}` |
@@ -54,10 +56,32 @@ python dataverse_to_rdf.py
 The API key lets the harvest see restricted datasets' metadata; without
 it, restricted datasets will be incomplete or skipped. Also writes
 `report.txt` (counts processed, and known compliance gaps: missing
-licenses, creators without an authority ID, etc.).
+licenses, creators without an authority ID, contact points that got the
+fallback email `data@iisg.nl` because Dataverse redacted theirs, etc.).
+
+The run is one harvest feeding two mappers, so both vocabularies always
+describe the same snapshot, with the same IRIs:
+
+| Module | Does |
+|---|---|
+| `dataverse_harvest.py` | Dataverse API client, ROR affiliation resolution, the IRI-minting rules both mappers share; saves each harvest as raw JSON under `data/raw/knaw-huc/` |
+| `schema_mapper.py` | harvest → schema.org (`knaw-huc-dataverse.ttl`) |
+| `dcat_mapper.py` | harvest → DCAT-AP-NL (`knaw-huc-dataverse.dcat.ttl`): every file a `dcat:Distribution`, licence copied onto each, restricted files reachable via the DOI landing page |
+| `dataverse_to_rdf.py` | the entry point: harvest once, run both mappers, write the report |
+
+Dataverse.nl has no DCAT export of its own, which is why the DCAT side is
+mapped here rather than harvested.
 
 Useful flags: `--limit 10` for a quick test run, `--alias`/`--lang` to
-target a different collection or default language.
+target a different collection or default language, and `--from-raw` to
+re-run only the mappers against the last saved harvest -- no requests to
+dataverse.nl or ROR, so a mapping change can be tried in seconds.
+
+Both outputs can be checked in NDE's
+[Dataset Register validator](https://datasetregister.netwerkdigitaalerfgoed.nl/en/validate),
+or locally against its SHACL shapes
+(`https://datasetregister.netwerkdigitaalerfgoed.nl/api/shacl`) with
+pyshacl.
 
 To keep this graph current, schedule it weekly — each run re-harvests the
 whole collection and overwrites the output, rather than diffing:
@@ -102,7 +126,7 @@ in RDF"), but not two further things the spec recommends (*should*, not
 Neither gap is filled by this repo — it's covered by IISG's existing
 Triply/DRUID infrastructure loading this dump, not by anything here.
 
-See the module docstrings in `dataverse_to_rdf.py` and
+See the module docstrings in `schema_mapper.py`, `dcat_mapper.py` and
 `build_legacy_crosswalk.py` for the specific mapping decisions and known
 gaps (license, creator identifiers, spatial coverage, ROR/affiliation
 resolution, collection hierarchy).
