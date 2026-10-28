@@ -46,7 +46,8 @@ import requests
 from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import OWL, SDO
 
-from dataverse_to_rdf import IISG_ID_BASE, IISG_NATIVE_VIEWER
+from dataverse_harvest import IISG_ID_BASE
+from schema_mapper import IISG_NATIVE_VIEWER
 
 IISG = Namespace("https://iisg.amsterdam/vocab/")
 CROSSWALK_GRAPH = URIRef("https://iisg.amsterdam/graph/dataverse-legacy-crosswalk")
