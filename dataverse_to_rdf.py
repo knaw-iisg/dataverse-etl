@@ -94,6 +94,8 @@ def main():
     parser.add_argument("--api-key", default=os.environ.get("DATAVERSE_API_KEY"),
                         help="Dataverse API token, for restricted metadata (or set DATAVERSE_API_KEY)")
     parser.add_argument("--out-dir", type=Path, default=OUTPUT_DIR)
+    parser.add_argument("--out-nt", type=Path,
+                        help="also write both vocabularies together as N-Triples to this file")
     parser.add_argument("--raw-dir", type=Path, default=RAW_DIR,
                         help="where the raw harvest is saved to / read from")
     parser.add_argument("--from-raw", action="store_true",
@@ -130,6 +132,12 @@ def main():
         graph.serialize(str(ttl_path), format="turtle")
         graph.serialize(str(jsonld_path), format="json-ld")
         print(f"Wrote {len(graph)} triples to:\n  {ttl_path}\n  {jsonld_path}")
+
+    if args.out_nt is not None:
+        args.out_nt.parent.mkdir(parents=True, exist_ok=True)
+        combined = schema_graph + dcat_graph
+        combined.serialize(str(args.out_nt), format="nt", encoding="utf-8")
+        print(f"Wrote {len(combined)} triples to:\n  {args.out_nt}")
 
     report_path = args.out_dir / "report.txt"
     write_report(h, schema_report, dcat_report, report_path)

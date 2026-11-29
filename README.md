@@ -77,6 +77,12 @@ target a different collection or default language, and `--from-raw` to
 re-run only the mappers against the last saved harvest -- no requests to
 dataverse.nl or ROR, so a mapping change can be tried in seconds.
 
+To also write both vocabularies together as N-Triples, add
+`--out-nt data/derived/knaw-huc/data.nt`. Parent directories are created when
+needed. Without this option, only the existing Turtle/JSON-LD exports and
+report are written. The optional N-Triples file contains the same RDF terms
+from both current-collection exports, without the static legacy crosswalk.
+
 Both outputs can be checked in NDE's
 [Dataset Register validator](https://datasetregister.netwerkdigitaalerfgoed.nl/en/validate),
 or locally against its SHACL shapes
@@ -141,23 +147,11 @@ LDMax dataset slug. Resolve `latest` once per run and reuse that image digest
 for retries. No Airflow dependency is needed in this image.
 
 The DAG overrides the container entry point with a complete command and
-provides a writable `/work` directory. The following command adapts both
-existing current-collection Turtle exports to the DAG's expected
-`/work/output/data.nt`, preserving their RDF terms. It does not include the
-separate static legacy crosswalk. Configure it as `sh`, `-ec`, and the script
-below in the DAG's command array:
+provides a writable `/work` directory. Use the optional N-Triples export to
+write the DAG's expected `/work/output/data.nt` directly:
 
-```sh
-python /app/dataverse_to_rdf.py --raw-dir /work/raw --out-dir /work/output
-python - <<'PYTHON'
-from rdflib import Graph
-from pathlib import Path
-output = Path('/work/output')
-graph = Graph()
-for name in ('knaw-huc-dataverse.ttl', 'knaw-huc-dataverse.dcat.ttl'):
-    graph.parse(output / name, format='turtle')
-graph.serialize(output / 'data.nt', format='nt')
-PYTHON
+```bash
+python /app/dataverse_to_rdf.py --raw-dir /work/raw --out-dir /work/output --out-nt /work/output/data.nt
 ```
 
 This is an execution example, not a deployed DAG configuration. Confirm the

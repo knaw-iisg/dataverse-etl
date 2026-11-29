@@ -1,4 +1,4 @@
-"""Exercise the unchanged CLI with a synthetic raw harvest, without network access."""
+"""Exercise the CLI with a synthetic raw harvest, without network access."""
 import subprocess
 import sys
 import tempfile
@@ -29,10 +29,14 @@ with tempfile.TemporaryDirectory() as directory:
         },
     })
     snapshot.save(raw)
-    subprocess.run([
+    command = [
         sys.executable, str(Path(__file__).resolve().parents[1] / "dataverse_to_rdf.py"),
         "--from-raw", "--raw-dir", str(raw), "--out-dir", str(output),
-    ], check=True)
+    ]
+    subprocess.run(command, check=True)
+    nt_path = root / "nt" / "data.nt"
+    assert not nt_path.exists()
+    subprocess.run([*command, "--out-nt", str(nt_path)], check=True)
     subject = URIRef("https://iisg.amsterdam/id/dataset/10.0000/TEST")
     for suffix, vocabulary in (("", SDO), (".dcat", DCAT)):
         stem = output / f"knaw-huc-dataverse{suffix}"
@@ -40,12 +44,11 @@ with tempfile.TemporaryDirectory() as directory:
         jsonld = Graph().parse(str(stem) + ".jsonld", format="json-ld")
         assert (subject, RDF.type, vocabulary.Dataset) in turtle
         assert isomorphic(turtle, jsonld), "Turtle and JSON-LD differ"
-    # Check the Airflow staging example preserves both exports in N-Triples.
+    # The optional export must preserve both complete RDF vocabularies.
     combined = Graph()
     for name in ("knaw-huc-dataverse.ttl", "knaw-huc-dataverse.dcat.ttl"):
         combined.parse(output / name, format="turtle")
-    combined.serialize(output / "data.nt", format="nt")
-    staged = Graph().parse(output / "data.nt", format="nt")
+    staged = Graph().parse(nt_path, format="nt")
     assert isomorphic(combined, staged)
     assert (subject, RDF.type, SDO.Dataset) in staged
     assert (subject, RDF.type, DCAT.Dataset) in staged
