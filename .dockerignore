@@ -1,0 +1,12 @@
+.git
+.github
+.venv
+**/__pycache__
+.pytest_cache
+.DS_Store
+.env
+.env.*
+data
+harvest.log
+documents
+legacy-crosswalk.trig

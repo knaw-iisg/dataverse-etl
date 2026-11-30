@@ -1,0 +1,65 @@
+name: Build and publish container image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ldmax/**"]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dataverse-etl-${{ startsWith(github.ref, 'refs/tags/') && 'release' || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Check release tag
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          platforms: amd64,arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build and test both architectures
+        run: |
+          for ARCH in amd64 arm64; do
+            docker buildx build --platform "linux/$ARCH" --target test --build-arg VCS_REF="$GITHUB_SHA" --output type=cacheonly .
+            docker buildx build --platform "linux/$ARCH" --target runtime --build-arg VCS_REF="$GITHUB_SHA" --load -t "dataverse-etl:$ARCH" .
+            docker run --rm --platform "linux/$ARCH" --network none \
+              -v "$PWD/tests:/app/tests:ro" --entrypoint python \
+              "dataverse-etl:$ARCH" /app/tests/container_smoke.py
+          done
+
+      - name: Publish to GHCR
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        shell: bash
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker buildx build --platform linux/amd64,linux/arm64 --target runtime --build-arg VCS_REF="$GITHUB_SHA" \
+            --push -t "$IMAGE:$GITHUB_REF_NAME" -t "$IMAGE:sha-$GITHUB_SHA" .
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:sha-$GITHUB_SHA"
+          printf 'Published `%s:%s` and `%s:latest`.\n' "$IMAGE" "$GITHUB_REF_NAME" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"

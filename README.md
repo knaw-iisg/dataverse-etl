@@ -77,6 +77,12 @@ target a different collection or default language, and `--from-raw` to
 re-run only the mappers against the last saved harvest -- no requests to
 dataverse.nl or ROR, so a mapping change can be tried in seconds.
 
+To also write both vocabularies together as N-Triples, add
+`--out-nt data/derived/knaw-huc/data.nt`. Parent directories are created when
+needed. Without this option, only the existing Turtle/JSON-LD exports and
+report are written. The optional N-Triples file contains the same RDF terms
+from both current-collection exports, without the static legacy crosswalk.
+
 Both outputs can be checked in NDE's
 [Dataset Register validator](https://datasetregister.netwerkdigitaalerfgoed.nl/en/validate),
 or locally against its SHACL shapes
@@ -89,6 +95,72 @@ whole collection and overwrites the output, rather than diffing:
 ```
 0 5 * * 1 cd /path/to/dataverse-etl && DATAVERSE_API_KEY=... /path/to/venv/bin/python dataverse_to_rdf.py >> harvest.log 2>&1
 ```
+
+## Docker
+
+```bash
+# Build and run the offline CLI check for your local architecture:
+docker build --target test .
+docker build -t dataverse-etl .
+
+# Save a fresh harvest and both RDF exports outside the container:
+mkdir -p data
+docker run --rm --user "$(id -u):$(id -g)" \
+  -e DATAVERSE_API_KEY -v "$PWD/data:/data" dataverse-etl \
+  --raw-dir /data/raw --out-dir /data/output
+
+# Re-map that snapshot without contacting Dataverse or ROR:
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -v "$PWD/data:/data" dataverse-etl \
+  --from-raw --raw-dir /data/raw --out-dir /data/output
+```
+
+The image runs as UID/GID `10001:10001` by default. Mounted directories must
+be writable by the selected user. Pass the optional `DATAVERSE_API_KEY`
+through the runtime secret mechanism; do not put it in the image or command.
+Explicit raw/output paths keep writes outside the application directory.
+The image runs the existing current-collection CLI; it does not rebuild the
+static legacy crosswalk.
+
+After merging to `main`, push a version tag such as `v0.1.0`. GitHub Actions
+builds and tests `linux/amd64` and `linux/arm64`, then publishes one multi-arch
+image to `ghcr.io/knaw-iisg/dataverse-etl` with version, `sha-<commit>` and
+`latest` tags. Publication uses `GITHUB_TOKEN`. Set the GHCR package visibility
+to public for unauthenticated pulls. In a fork, the image uses the fork's owner.
+
+Pushes to `ldmax/...` branches and manual workflow runs build and test without
+publishing. Release tags must use `vMAJOR.MINOR.PATCH` and reference a commit
+on `main`.
+
+```bash
+# Only after merge, using a new version:
+git fetch origin
+git tag v0.1.0 origin/main
+git push origin v0.1.0
+```
+
+### Airflow execution
+
+LDMax supplies scheduling, dataset selection, validation, publication and
+QLever indexing. Configure its existing DAG with the image and the confirmed
+LDMax dataset slug. Resolve `latest` once per run and reuse that image digest
+for retries. No Airflow dependency is needed in this image.
+
+The DAG overrides the container entry point with a complete command and
+provides a writable `/work` directory. Use the optional N-Triples export to
+write the DAG's expected `/work/output/data.nt` directly:
+
+```bash
+python /app/dataverse_to_rdf.py --raw-dir /work/raw --out-dir /work/output --out-nt /work/output/data.nt
+```
+
+This is an execution example, not a deployed DAG configuration. Confirm the
+dataset slug and runtime secret injection in LDMax before a live run. Keep
+`report.txt` and raw snapshots available when diagnosing harvest results:
+the existing CLI can report per-dataset errors while exiting successfully.
+Container checks verify execution and RDF serialization, not harvest
+completeness or NDE conformance. `--limit` produces a partial snapshot;
+use LDMax's test-run mode for initial validation without publication.
 
 ## Creating graph 2: the legacy crosswalk
 
